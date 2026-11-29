@@ -108,7 +108,7 @@
     "removeFromList": "Remove {name} from the list",
     "uploadN": "Upload {n} file(s)",
     "uploading": "Reading {count} document(s)…",
-    "uploadingHint": "Bills are read four at a time, as they arrive. Keep this page open.",
+    "uploadingHint": "Bills are read up to 16 at a time, as they arrive. Keep this page open.",
     "uploadedToast": "{n} bill(s) read.",
     "empty": "Nothing uploaded yet.",
     "emptyBody": "Start with an electricity bill. Any language, any order; we sort them out.",

@@ -120,7 +120,7 @@
     "queued": "Đang chờ",
     "removeFromList": "Bỏ {name} khỏi danh sách",
     "uploadN": "Tải lên {n} tệp",
-    "uploadingHint": "Hóa đơn được đọc bốn cái một lúc, ngay khi tải lên. Hãy giữ trang này mở.",
+    "uploadingHint": "Hóa đơn được đọc tối đa 16 cái một lúc, ngay khi tải lên. Hãy giữ trang này mở.",
     "uploadedToast": "Đã đọc {n} hóa đơn.",
     "emptyBody": "Bắt đầu với một hóa đơn điện. Ngôn ngữ nào, thứ tự nào cũng được; chúng tôi sẽ sắp xếp.",
     "emptyHint": "Không tìm thấy số lượng năng lượng nào trong tệp này. Đây có phải hóa đơn không?",

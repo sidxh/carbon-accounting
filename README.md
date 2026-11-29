@@ -72,7 +72,7 @@ source and vintage, and the arithmetic.
 | Step | What the supplier sees | Where it lives |
 |---|---|---|
 | Set up | Company, country, reporting year, sites (one per customer request, many years) | `web/src/app/setup`, `web/src/app/home` |
-| Upload | Photos, PDFs and zips of bills, in any language, read four at a time | `web/src/app/r/[rid]/documents`, `agent/app/agents/extractor.py` |
+| Upload | Photos, PDFs and zips of bills, in any language, read up to 16 at a time | `web/src/app/r/[rid]/documents`, `agent/app/agents/extractor.py` |
 | Fill the gaps | Questions only about the exact month or bill that is missing or looks wrong | `agent/app/reconcile_tools.py`, `agent/app/agents/reconciler.py` |
 | Inventory | Scope 1, Scope 2 (location and market) by month and fuel; open any number; fix a reading in place | `agent/app/calculator.py`, `web/src/app/r/[rid]/inventory` |
 | Answer the customer | Their own Excel filled in place, or an answer pack for CDP SME, EcoVadis and Higg FEM, or EFRAG's official VSME template | `agent/app/agents/filler.py`, `packs.py`, `vsme.py` |

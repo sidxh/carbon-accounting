@@ -12,7 +12,7 @@ behind what you see. Nothing here is hidden behind "the AI decided": where a mod
 | # | Do this | Expect |
 |---|---|---|
 | 1 | Sign in, set up: company, country **Japan**, fiscal year April 2025 to March 2026, one site | Lands on the dashboard. A request is one customer's questionnaire; a year can hold several requests, and a supplier can hold several years |
-| 2 | **Bills** page: "Download sample bills to upload", then drop the zip on the page as it is | 31 files read four at a time, in about two minutes. Each shows type, period, quantity and unit |
+| 2 | **Bills** page: "Download sample bills to upload", then drop the zip on the page as it is | 31 files read up to 16 at a time, in about 20 seconds. Each shows type, period, quantity and unit |
 | 3 | Look at what the pack contains (its `README.txt` lists every file) | A duplicate photo counted once; a PDF; a sideways scan; a fax; hand-written slips (one dated 令和8年); a misprinted total; a missing January |
 | 4 | **Questions** (the reconciler) | Asks only about the real gaps: the missing January and the misprinted November bill, one at a time, in your language. Answer in your own words |
 | 5 | **Inventory** | Scope 1 and Scope 2 (location and market) by month and fuel. Open any row: the bill with the figure highlighted ("show bill"), the factor with its source and vintage, and `quantity x factor`. Edit a reading and the totals follow |
@@ -192,7 +192,7 @@ All reproducible from the repo (commands in [README.md](README.md)); figures fro
 | Quantity box overlap with the labelled box | IoU of 0.5 or better on 86.7 % of images, mean 0.71 |
 | Self-checks on clean bills | No false alarm on 30 of 30; the planted misread is caught |
 | Questionnaire cells filled | 41 of 41 correct offline and with the live model; 0 wrong numbers, 0 unsafe fills |
-| The 31-bill Japanese pack, 4 bills in flight, nothing cached (Gemini 4 Hydrogen, measured by script) | 115 s (6.7 s per bill) |
+| The 31-bill Japanese pack, nothing cached (Gemini 4 Hydrogen, measured by script, 2026-11-29) | 19 to 23 s with 16 in flight (two runs); 29 s with 8; 54 s with 4; 27 s with 31 |
 | One bill read by Gemini 4 Hydrogen | Median 7.9 s, p95 20 s (held-out test) |
 
 The golden set is synthetic and drawn by [`data/golden/render.py`](data/golden/render.py), with its ground truth in
@@ -258,7 +258,7 @@ What we changed from it, each a general rule, measured on development only:
   in, and an image holding several bills or months gives one line each. On development (290 documents) bills fully
   right went from 96.3 % to 97.5 % and clean non-bills from 39 to 42 of 45, with no document worse.
 
-The 31-bill Japanese sample pack reads 31 of 31 with Hydrogen in 115 s with four bills in flight (6.7 s per bill).
+The 31-bill Japanese sample pack reads 31 of 31 with Hydrogen in 19 to 23 s with 16 bills in flight (54 s with four).
 
 **What it does not show.** The test has 86 bills, so Hydrogen, Argon and the two-reader setup are tied there, not
 proven equal; the upper bound on the silent rate is about 6 % per bill. Labels come from one labeller. Household bills

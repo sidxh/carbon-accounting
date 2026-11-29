@@ -158,8 +158,10 @@ function Documents() {
     await stage(await filesFromDrop(dt));
   }
 
-  /** How many bills are read at once. Each is its own request, so one bad photo never fails the rest. */
-  const PARALLEL = 4;
+  /** How many bills are read at once. Each is its own request, so one bad photo never fails the rest.
+   *  16 is the measured knee for Gemini 4 Hydrogen: the 31-bill pack takes 54 s at 4, 29 s at 8, 19-23 s at 16 and
+   *  27 s at 31 (past 16 each call just gets slower). Same model and settings at any value, so quality is unchanged. */
+  const PARALLEL = 16;
 
   async function uploadAll() {
     if (!staged.length) return;

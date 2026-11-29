@@ -103,8 +103,8 @@ Where the seconds go, and what we did about each:
 | **Cached Solar, Geocoding and PVGIS responses**; API keys added to the request only, never to a cache key or log | Repeat advisor views are free and fast | [`solar.py`](agent/app/solar.py) |
 | **Evidence rendered on demand**, one page at a time, as an image | "Show bill" does not wait for a whole PDF | [`evidence.py`](agent/app/evidence.py) |
 
-Measured (details in [EVALUATION.md](EVALUATION.md)): the 31-bill Japanese pack reads in 115 s with four bills in flight
-(6.7 s per bill, nothing cached). Cloud Run is scaled to zero between uses (`--min-instances 0`, [`infra/deploy.sh`](infra/deploy.sh)), so
+Measured (details in [EVALUATION.md](EVALUATION.md)): the 31-bill Japanese pack reads in 19 to 23 s with 16 bills in flight
+(two runs, nothing cached; 54 s with 4 in flight, 27 s with all 31 at once, because past 16 each call slows down). Cloud Run is scaled to zero between uses (`--min-instances 0`, [`infra/deploy.sh`](infra/deploy.sh)), so
 the first request after a quiet period pays a cold start; that is a cost decision, not a design limit.
 
 ## 6. Grounding and citing: the chain behind every number
