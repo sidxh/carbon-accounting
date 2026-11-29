@@ -56,7 +56,7 @@ def _export_genai_env() -> None:
 
 
 # Issues raised by the bill checking itself; all are answered by confirming or correcting the quantity.
-CHECK_KINDS = ("index_mismatch", "price_implausible", "outlier")
+CHECK_KINDS = ("reader_disagreement", "index_mismatch", "price_implausible", "outlier")
 
 
 # --- question phrasing -----------------------------------------------------------
@@ -77,6 +77,14 @@ def _issue_brief(issue: Issue, profile: SupplierProfile) -> str:
                 "rated consumption in litres per hour (from its nameplate or the last service report).")
     if issue.kind == "low_confidence":
         return (f"One value was hard to read: {issue.detail}. We need the supplier to confirm or correct the quantity.")
+    if issue.kind == "reader_disagreement":
+        s, p, u = issue.suggested_quantity, issue.printed_quantity, issue.unit
+        brief = f"Two independent readings of one bill disagree: {issue.detail}. "
+        if s is not None and p is not None and abs(s - p) > 0.5:
+            return (brief + f"The first reading is {_qty(p)} {u} and the second is {_qty(s)} {u}. In the question, name both figures "
+                    f"and ask the owner to look at the bill, then give three choices in plain words: {_qty(p)} {u} is right, "
+                    f"{_qty(s)} {u} is right, or leave this bill out.")
+        return (brief + "Ask the owner to look at the bill and say which date, unit or quantity is right, or leave this bill out.")
     if issue.kind in CHECK_KINDS:
         brief = f"One bill does not add up when checked against itself: {issue.detail}. "
         s, p, u = issue.suggested_quantity, issue.printed_quantity, issue.unit

@@ -20,8 +20,9 @@ is guessed.
 
 Every layer runs on a Google service, each doing one clear job:
 
-- **Gemini 3.5 Flash-Lite on Vertex AI:** reads every bill (photo, scan, PDF, handwriting) into structured data, phrases the
-  follow-up questions, and maps the wording of a customer's questionnaire to our fields.
+- **Gemini on Vertex AI (Gemini 4 Hydrogen reads the bills; Flash-Lite phrases questions and is the reader's fallback):**
+  reads every bill (photo, scan, PDF, handwriting) into structured data, phrases the follow-up questions, and maps the
+  wording of a customer's questionnaire to our fields.
 - **Google ADK (Agent Development Kit):** runs the reconciler agent that records the supplier's answers.
 - **google-genai SDK:** one client for all model calls, with strict response schemas, a rate limiter and a response cache.
 - **Google Solar API:** measures the real roof and panel layouts to size rooftop solar to the site's use.
@@ -45,11 +46,12 @@ Real suppliers do not have clean exports. NetZero is built for the range, in the
 
 - **Languages:** Japanese, Vietnamese and English bills, read natively (no translation step), with the supplier's chat
   and the questions in English, Vietnamese or Japanese.
-- **Tested on:** 80 labelled sample bills in the style of the utilities and fuel dealers factories really buy from: 31
-  Vietnamese (EVN electricity, Petrolimex LPG, local diesel and refrigerant slips), 42 Japanese (Chubu Electric Power
-  Miraiz, Toho Gas, local fuel dealers, including a full 31-bill year for a Japanese manufacturer) and 7 Australian
-  (SA Power Retail and others). The 31-bill Japanese year is read 31 of 31 correctly, and the golden set scores 100 %
-  on core fields.
+- **Tested on real-world bills, held out:** a benchmark of 417 documents (about 271 distinct bills in 180 layouts from
+  16 countries: public images of real bills, issuer specimens and simulated captures, plus 87 look-alike pages with no
+  consumption on them). On 128 of them set aside before any model ran, Gemini 4 Hydrogen read 96.5 % of bills fully right
+  and left 1 of 86 silently wrong; every other wrong reading became a question to the supplier. The previous reader left
+  5 of 86 silently wrong. Details, intervals and limits in [EVALUATION.md](EVALUATION.md) 6b. The 80 synthetic sample
+  bills (31 Vietnamese, 42 Japanese, 7 Australian) remain as a regression check, not a measure of accuracy.
 - **Formats:** PNG, JPG and PDF, one at a time or a whole zip dropped on the page; four read in parallel.
 - **Digital or paper:** printed and digital bills, phone photos taken at an angle, a flatbed scan fed in sideways, a fax
   with streaks, and hand-written slips, including Japanese Reiwa-era dates.
@@ -92,7 +94,7 @@ scripts/dev.sh seed        # create the evaluator accounts in the emulator
 Tests and checks:
 
 ```bash
-cd agent && .venv/bin/pytest                                   # 213 tests, no network, no model
+cd agent && .venv/bin/pytest -m "not slow"                     # 232 tests, no network, no model
 cd agent && PYTHONPATH=. .venv/bin/python -m scripts.eval_extraction            # reader accuracy on the golden set
 cd agent && PYTHONPATH=. .venv/bin/python -m scripts.eval_questionnaires        # questionnaire fill accuracy
 cd web && npx tsc --noEmit && pnpm lint

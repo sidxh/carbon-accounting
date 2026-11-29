@@ -32,7 +32,7 @@ PERIODIC: set[EnergyType] = {
 @dataclass
 class Issue:
     id: str
-    kind: str  # gap | unit_hours | duplicate | site_unknown | low_confidence | index_mismatch | price_implausible | outlier
+    kind: str  # gap | unit_hours | duplicate | site_unknown | low_confidence | index_mismatch | price_implausible | outlier | reader_disagreement
     energy_type: EnergyType | None
     line_ids: list[str] = field(default_factory=list)
     months: list[str] = field(default_factory=list)  # YYYY-MM
@@ -257,10 +257,10 @@ def seasonal_outliers(lines: list[ActivityLine]) -> list[ActivityLine]:
 def check_issues(lines: list[ActivityLine], skip_line_ids: set[str]) -> list[Issue]:
     """One question per bill that failed a check, whatever number of checks it failed.
 
-    The first failing check names the kind (index, then price, then season); the
+    The first failing check names the kind (readers, then index, price, season); the
     detail lists every reason so the question can say all of them at once.
     """
-    kinds = {"index": "index_mismatch", "price": "price_implausible", "season": "outlier"}
+    kinds = {"readers": "reader_disagreement", "index": "index_mismatch", "price": "price_implausible", "season": "outlier"}
     out: list[Issue] = []
     for l in lines:
         bad = failed(l)
@@ -269,7 +269,9 @@ def check_issues(lines: list[ActivityLine], skip_line_ids: set[str]) -> list[Iss
         first = sorted(bad, key=lambda c: list(kinds).index(c.id))[0]
         issue = Issue(_new_id("iss"), kinds[first.id], l.energy_type, [l.id], detail="; ".join(c.detail for c in bad),
                       printed_quantity=l.quantity, unit=l.unit.value)
-        if any(c.id == "index" for c in bad):
+        if first.id == "readers":
+            issue.suggested_quantity = first.alt_quantity
+        elif any(c.id == "index" for c in bad):
             issue.suggested_quantity = index_total(l.registers)
         out.append(issue)
     return out

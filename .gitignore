@@ -52,3 +52,6 @@ data/golden/rendered/*.jpg
 agent/.playwright/
 eval_report.json
 questionnaire_eval_report.json
+
+# benchmark corpus: third-party bills kept local for private evaluation only, never redistributed
+data/bench/

@@ -154,6 +154,7 @@
     "placeholder": "Type your answer",
     "quickLabel": "Quick replies",
     "quickReadings": "Use {qty} {unit}, the figure the meter readings give.",
+    "quickSecond": "Use {qty} {unit}, the figure a second reading gave.",
     "quickPrinted": "The printed {qty} {unit} is correct.",
     "quickSimilar": "Similar to other months.",
     "quickDidntRun": "The equipment didn't run.",
@@ -204,6 +205,7 @@
       "gap": "No {energy} records for {months} ({n} month(s))",
       "unitHours": "{energy} recorded in running hours; litres per hour needed",
       "lowConfidence": "A {energy} value was hard to read; please confirm",
+      "readersDiffer": "A {energy} bill: two readings of it disagree; please check",
       "indexMismatch": "A {energy} bill: the meter readings do not add up to its total; please check",
       "priceImplausible": "A {energy} bill: the price per unit looks off; please check",
       "outlier": "A {energy} month is far from your usual pattern; please check"

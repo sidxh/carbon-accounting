@@ -12,7 +12,8 @@ from datetime import date
 
 from . import solar
 from .advisor import Advice, advise
-from .agents.extractor import ExtractedDocument, extract, to_activity_lines
+from .agents.extractor import ExtractedDocument, to_activity_lines
+from .agents.second_reader import read_document
 from .calculator import compute
 from .factor_library import get_library
 from .models import InventoryLine, ReportingPeriod, Request, RequestStatus, SupplierProfile
@@ -94,8 +95,10 @@ def register_and_extract(
     )
     repo.put_document(record)
     try:
-        extracted = extract(data, mime_type)
-        lines = to_activity_lines(extracted, supplier_id=profile.id, source_doc_id=doc_id, site_id=site, country=profile.country)
+        read = read_document(data, mime_type)
+        extracted = read.doc
+        lines = to_activity_lines(extracted, supplier_id=profile.id, source_doc_id=doc_id, site_id=site, country=profile.country,
+                                  disagreements=read.disagreements)
         repo.add_activity_lines(profile.id, period.id, lines)
         record.status = "extracted"
         record.extraction = extracted.model_dump()
@@ -120,8 +123,10 @@ def retry_extraction(repo: Repo, profile: SupplierProfile, period: ReportingPeri
     rec.status, rec.error, rec.extraction = "extracting", None, None
     repo.put_document(rec)
     try:
-        extracted = extract(data, rec.mime_type)
-        lines = to_activity_lines(extracted, supplier_id=profile.id, source_doc_id=doc_id, site_id=rec.site_id, country=profile.country)
+        read = read_document(data, rec.mime_type)
+        extracted = read.doc
+        lines = to_activity_lines(extracted, supplier_id=profile.id, source_doc_id=doc_id, site_id=rec.site_id, country=profile.country,
+                                  disagreements=read.disagreements)
         repo.add_activity_lines(profile.id, period.id, lines)
         rec.status = "extracted"
         rec.extraction = extracted.model_dump()

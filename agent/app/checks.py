@@ -42,6 +42,12 @@ def _index_parts(registers: list[MeterRegister]) -> list[float] | None:
     return parts or None
 
 
+def _one_digit_apart(a: float, b: float) -> bool:
+    """Same number of digits, exactly one digit different (e.g. 987 and 997)."""
+    sa, sb = str(int(round(abs(a)))), str(int(round(abs(b))))
+    return len(sa) == len(sb) and sum(x != y for x, y in zip(sa, sb)) == 1
+
+
 def index_total(registers: list[MeterRegister]) -> float | None:
     """What the meter readings add up to: the figure to offer when the printed quantity disagrees with them."""
     parts = _index_parts(registers)
@@ -50,17 +56,31 @@ def index_total(registers: list[MeterRegister]) -> float | None:
 
 def check_index(registers: list[MeterRegister], quantity: float, unit: str = "") -> LineCheck | None:
     """(current - previous) x multiplier, summed over registers, must equal the quantity."""
+    u = f" {unit}" if unit else ""
+    # A register printed with negative consumption is energy sent back (solar export, a net-metering register).
+    # The quantity may then be a net figure, which understates the electricity bought from the grid (Scope 2), so
+    # the supplier is asked to confirm it instead of the line passing on readings the check cannot decide.
+    negative = [r for r in registers if r.consumption is not None and r.consumption < 0]
+    if negative and len(registers) >= 2:
+        grid = max((r.consumption for r in registers if r.consumption is not None), default=None)
+        return LineCheck(id="index", status="fail",
+                         detail=(f"the bill has a register running backwards ({negative[0].label or 'export'} "
+                                 f"{_fmt(negative[0].consumption)}{u}), so {_fmt(quantity)}{u} may be a net figure; "
+                                 f"please confirm the electricity bought from the grid"
+                                 + (f" (the largest register is {_fmt(grid)}{u})" if grid and grid > quantity else "")))
     parts = _index_parts(registers)
     if parts is None:       # nothing to compare, or a rollover / misread reading: undecidable here
         return None
     total = sum(parts)
     tol = max(INDEX_REL_TOL * abs(quantity), INDEX_ABS_TOL)
-    u = f" {unit}" if unit else ""
     # The bill also prints each register's consumption. If those add up to the quantity
     # while the raw readings do not, two of the three reads agree and the odd one out is
     # a single digit of a meter reading, not the quantity the inventory will use.
     printed = [r.consumption for r in registers if r.previous is not None and r.current is not None]
-    if abs(total - quantity) > tol and printed and all(c is not None for c in printed) and abs(sum(printed) - quantity) <= tol:
+    # ...unless the readings and the quantity differ in exactly one digit: then the same digit was most likely misread
+    # in the total and in the per-register figure alike, and the supplier is asked (one Adani bill: 987 read as 997).
+    if (abs(total - quantity) > tol and printed and all(c is not None for c in printed) and abs(sum(printed) - quantity) <= tol
+            and not _one_digit_apart(total, quantity)):
         return LineCheck(id="index", status="pass",
                          detail=f"the consumption printed per register adds up to {_fmt(quantity)}{u}; one meter reading may be misread but the quantity is consistent")
     if abs(total - quantity) <= tol:

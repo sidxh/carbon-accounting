@@ -14,8 +14,8 @@ import { useToast } from "@/components/ui/toast";
 import { api, type Issue, type ReconcileState } from "@/lib/api";
 import { energyLabel, shortMonth } from "@/lib/coverage";
 
-const CHECK_KINDS = new Set(["index_mismatch", "price_implausible", "outlier"]);
-const ASKABLE = new Set(["gap", "unit_hours", "low_confidence", "index_mismatch", "price_implausible", "outlier"]);
+const CHECK_KINDS = new Set(["reader_disagreement", "index_mismatch", "price_implausible", "outlier"]);
+const ASKABLE = new Set(["gap", "unit_hours", "low_confidence", "reader_disagreement", "index_mismatch", "price_implausible", "outlier"]);
 
 function issueLabel(i: Issue, t: ReturnType<typeof useTranslations>, locale: string): string {
   const et = i.energy_type ? energyLabel(i.energy_type) : "";
@@ -26,6 +26,7 @@ function issueLabel(i: Issue, t: ReturnType<typeof useTranslations>, locale: str
   }
   if (i.kind === "unit_hours") return t("issue.unitHours", { energy: et });
   if (i.kind === "low_confidence") return t("issue.lowConfidence", { energy: et });
+  if (i.kind === "reader_disagreement") return t("issue.readersDiffer", { energy: et });
   if (i.kind === "index_mismatch") return t("issue.indexMismatch", { energy: et });
   if (i.kind === "price_implausible") return t("issue.priceImplausible", { energy: et });
   if (i.kind === "outlier") return t("issue.outlier", { energy: et });
@@ -227,7 +228,7 @@ function Chat() {
     } else if (CHECK_KINDS.has(pending.kind) || pending.kind === "low_confidence") {
       const unit = pending.unit ?? "";
       const s = pending.suggested_quantity, p = pending.printed_quantity;
-      if (s != null && p != null && Math.abs(s - p) > 0.5) quick.push(t("quickReadings", { qty: qn(s), unit }));
+      if (s != null && p != null && Math.abs(s - p) > 0.5) quick.push(t(pending.kind === "reader_disagreement" ? "quickSecond" : "quickReadings", { qty: qn(s), unit }));
       if (p != null) quick.push(t("quickPrinted", { qty: qn(p), unit }));
       else quick.push(t("quickCorrect"));
       quick.push(t("quickLeaveOut"));

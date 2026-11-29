@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     google_cloud_project: str = ""
     google_cloud_location: str = "us-central1"
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Document reading. Set EXTRACT_MODEL="" to fall back to gemini_model; empty thinking/resolution means the model's own default.
+    # Hydrogen (thinking low) reads every bill. The second reader is OFF: on the held-out v3 test (128 docs) Hydrogen
+    # alone, Argon alone and Hydrogen + Argon-on-doubtful all left 1/86 bills and 1/42 non-bills silently wrong, and
+    # the hybrid took 4x the time per bill (data/bench/reports/V3_RESULT.md, DECISION_v3_reader.md). Set VERIFY_MODEL to
+    # turn it back on.
+    extract_model: str = "gemini-4-hydrogen"
+    extract_thinking_level: str = "low"  # minimal | low | medium | high
+    extract_media_resolution: str = ""  # low | medium | high
+    verify_model: str = ""  # second reader for doubtful bills; empty disables it
+    verify_thinking_level: str = "high"
+    verify_policy: str = "doubtful"  # doubtful | utility | always: which bills get a second read
+    gemini_timeout_s: int = 240  # one call never hangs a request or a batch; the slowest healthy reads take about 3 minutes
+    gemini_retries: int = 2  # in-client retries on 429/503; the benchmark sets 0 and paces/defers itself (one retry layer)
     gemini_rpm: int = 15
     gemini_rpd: int = 500
     gemini_cache_dir: Path = Path(".cache/gemini")

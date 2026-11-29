@@ -154,6 +154,7 @@
     "placeholder": "回答を入力",
     "quickLabel": "かんたん返信",
     "quickReadings": "メーターの検針値から求めた {qty} {unit} を使ってください。",
+    "quickSecond": "2回目の読み取りで得られた {qty} {unit} を使ってください。",
     "quickPrinted": "請求書に印字された {qty} {unit} が正しいです。",
     "quickSimilar": "他の月と同程度です。",
     "quickDidntRun": "設備は稼働していませんでした。",
@@ -204,6 +205,7 @@
       "gap": "{months}の{energy}記録なし（{n}か月）",
       "unitHours": "{energy}が運転時間で記録。L/hが必要",
       "lowConfidence": "{energy}の値が読み取りづらい。確認をお願いします",
+      "readersDiffer": "{energy}の請求書：2回の読み取り結果が一致しません。ご確認ください",
       "indexMismatch": "{energy}の請求書：検針値が合計と合いません。ご確認ください",
       "priceImplausible": "{energy}の請求書：単価が不自然です。ご確認ください",
       "outlier": "{energy}のある月が通常の傾向から大きく外れています。ご確認ください"

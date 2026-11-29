@@ -93,14 +93,18 @@ class ImagePart:
 class GeminiClient:
     def __init__(self) -> None:
         s = get_settings()
+        # With retries off the SDK makes exactly one attempt, so a caller that paces and defers (the benchmark) is the
+        # only retry layer and a 429 surfaces in seconds instead of stacking three layers of backoff.
+        http = types.HttpOptions(timeout=s.gemini_timeout_s * 1000,
+                                 **({"retry_options": types.HttpRetryOptions(attempts=1)} if s.gemini_retries == 0 else {}))
         if s.google_genai_use_vertexai:
             self.client = genai.Client(
-                vertexai=True, project=s.google_cloud_project, location=s.google_cloud_location
+                vertexai=True, project=s.google_cloud_project, location=s.google_cloud_location, http_options=http,
             )
         else:
             if not s.google_api_key:
                 raise RuntimeError("GOOGLE_API_KEY is not set and Vertex mode is off.")
-            self.client = genai.Client(api_key=s.google_api_key)
+            self.client = genai.Client(api_key=s.google_api_key, http_options=http)
         self.model = s.gemini_model
         self.cache_dir = s.resolve(s.gemini_cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -108,9 +112,11 @@ class GeminiClient:
 
     # -- cache -------------------------------------------------------------
 
-    def _key(self, model: str, prompt: str, images: list[ImagePart], schema: dict | None) -> str:
+    def _key(self, model: str, prompt: str, images: list[ImagePart], schema: dict | None, opts: str = "") -> str:
         h = hashlib.sha256()
         h.update(model.encode())
+        if opts:  # only when a per-call override is set, so existing cache entries keep their keys
+            h.update(b"\x00opts:" + opts.encode())
         h.update(b"\x00")
         h.update(prompt.encode())
         for im in images:
@@ -122,14 +128,32 @@ class GeminiClient:
             h.update(json.dumps(schema, sort_keys=True).encode())
         return h.hexdigest()
 
-    def _cache_get(self, key: str) -> str | None:
+    def _cache_get(self, key: str) -> tuple[str, dict] | None:
         p = self.cache_dir / f"{key}.json"
         if p.exists():
-            return json.loads(p.read_text())["text"]
+            d = json.loads(p.read_text())
+            return d["text"], d.get("usage") or {}
         return None
 
-    def _cache_put(self, key: str, text: str) -> None:
-        (self.cache_dir / f"{key}.json").write_text(json.dumps({"text": text}))
+    def _cache_put(self, key: str, text: str, usage: dict | None = None) -> None:
+        (self.cache_dir / f"{key}.json").write_text(json.dumps({"text": text, "usage": usage or {}}))
+
+    @staticmethod
+    def _usage(resp: Any, started: float) -> dict:
+        u = getattr(resp, "usage_metadata", None)
+        g = lambda n: int(getattr(u, n, 0) or 0)  # noqa: E731
+        return {"prompt_tokens": g("prompt_token_count"), "output_tokens": g("response_token_count") or g("candidates_token_count"),
+                "thoughts_tokens": g("thoughts_token_count"), "latency_s": round(time.monotonic() - started, 3)}
+
+    @staticmethod
+    def _call_config(thinking: str | None, media_resolution: str | None) -> dict:
+        """Per-call generation settings. Empty means the model's own default."""
+        out: dict[str, Any] = {}
+        if thinking:
+            out["thinking_config"] = types.ThinkingConfig(thinking_level=thinking.upper())
+        if media_resolution:
+            out["media_resolution"] = f"MEDIA_RESOLUTION_{media_resolution.upper()}"
+        return out
 
     # -- calls -------------------------------------------------------------
 
@@ -142,7 +166,8 @@ class GeminiClient:
         shared and bursts of 429 are short, so wait a little longer and try twice."""
         from google.genai import errors as genai_errors
 
-        delays = (3.0, 8.0) if get_settings().google_genai_use_vertexai else (4.0,)
+        s = get_settings()
+        delays = ((3.0, 8.0) if s.google_genai_use_vertexai else (4.0,))[: max(s.gemini_retries, 0)]
         for attempt, delay in enumerate((*delays, None)):
             try:
                 return self.client.models.generate_content(**kwargs)
@@ -173,7 +198,7 @@ class GeminiClient:
         full_prompt = (system + "\n\n" if system else "") + prompt
         key = self._key(model, full_prompt, images, None)
         if use_cache and (hit := self._cache_get(key)) is not None:
-            return hit
+            return hit[0]
         self.limiter.acquire()
         resp = self._generate(
             model=model,
@@ -194,15 +219,24 @@ class GeminiClient:
         system: str | None = None,
         model: str | None = None,
         use_cache: bool = True,
+        thinking: str | None = None,
+        media_resolution: str | None = None,
+        meta: dict | None = None,
     ) -> T:
+        """`thinking` is minimal|low|medium|high, `media_resolution` low|medium|high; None keeps the model default.
+        When `meta` is given it receives prompt/output/thought token counts, latency and whether the cache answered."""
         images = images or []
         model = model or self.model
         full_prompt = (system + "\n\n" if system else "") + prompt
         schema_json = schema.model_json_schema()
-        key = self._key(model, full_prompt, images, schema_json)
+        extra = self._call_config(thinking, media_resolution)
+        key = self._key(model, full_prompt, images, schema_json, f"t={thinking or ''};m={media_resolution or ''}" if extra else "")
         if use_cache and (hit := self._cache_get(key)) is not None:
-            return schema.model_validate_json(hit)
+            if meta is not None:
+                meta.update(hit[1] | {"cached": True})
+            return schema.model_validate_json(hit[0])
         self.limiter.acquire()
+        started = time.monotonic()
         resp = self._generate(
             model=model,
             contents=self._contents(prompt, images),
@@ -211,12 +245,16 @@ class GeminiClient:
                 response_mime_type="application/json",
                 response_schema=schema,
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                **extra,
             ),
         )
         text = resp.text or "{}"
         parsed = schema.model_validate_json(text)
+        usage = self._usage(resp, started)
+        if meta is not None:
+            meta.update(usage | {"cached": False})
         if use_cache:
-            self._cache_put(key, parsed.model_dump_json())
+            self._cache_put(key, parsed.model_dump_json(), usage)
         return parsed
 
 

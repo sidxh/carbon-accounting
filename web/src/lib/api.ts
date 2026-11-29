@@ -208,7 +208,7 @@ export interface MeterRegister {
 
 /** One deterministic plausibility check on a bill line. */
 export interface LineCheck {
-  id: "index" | "price" | "season";
+  id: "index" | "price" | "season" | "readers";
   status: "pass" | "fail" | "confirmed";
   detail: string;
 }

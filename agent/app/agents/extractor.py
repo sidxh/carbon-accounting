@@ -16,11 +16,13 @@ import uuid
 from datetime import date
 from typing import Literal
 
+from google.genai import errors as genai_errors
 from pydantic import BaseModel, Field
 
 from ..checks import check_index, check_price, with_check
 from ..gemini import ImagePart, get_gemini
-from ..models import ActivityLine, EnergyType, MeterRegister, Unit
+from ..models import ActivityLine, EnergyType, LineCheck, MeterRegister, Unit
+from ..settings import get_settings
 
 DocType = Literal[
     "electricity_bill",
@@ -76,6 +78,9 @@ class ExtractedDocument(BaseModel):
     warnings: list[str] = Field(default_factory=list, description="Anything ambiguous a human should look at")
 
 
+FALLBACK_CONFIDENCE = 0.65  # below the 0.7 the review flow treats as "hard to read"
+NOT_ENERGY_CONFIDENCE = 0.6  # a line from a non-energy document or of type "other" is always asked about
+
 SYSTEM = """You read utility bills, fuel invoices and equipment service slips for a greenhouse-gas
 inventory. Documents may be in Vietnamese, Japanese, Thai, Bahasa, English or other languages, and
 may be photographs. Return only the structured record.
@@ -92,9 +97,14 @@ Rules that matter for accounting:
   tháng M/YYYY), use the first and last day of that month.
 - Units: use exactly one of kWh, MWh, L, kg, t, m3, GJ, h. LPG sold by cylinder count: report the
   total kg printed, not the number of cylinders. Generator runtime in hours is "h".
+- Only energy DELIVERED TO the customer is consumption. Energy the customer sold or exported to the grid
+  (solar feed-in, buy-back, export, net-metering credit, 買取 / 受給 / 売電, điện bán lên lưới) is never a
+  consumption line: leave it out and mention it in warnings. When a bill shows grid import and export,
+  report the import (energy bought from the grid), not the net figure.
 - energy_type: electricity for grid bills; diesel for dầu DO / 軽油 / diesel; petrol for ガソリン;
   kerosene for 灯油; lpg for gas LPG / LPガス / プロパン; natural_gas for city gas / piped gas / 都市ガス
-  (in m3, not kWh); refrigerant for service slips charging gas (フロン類充塡証明書, 冷媒補充).
+  in the unit the bill uses for the billed quantity (m3, or kWh / GJ where gas is billed by energy);
+  refrigerant for service slips charging gas (フロン類充塡証明書, 冷媒補充).
 - Hand-written slips: read the quantity written in the quantity cell (数量). If the unit printed there
   is litres or kg, that is the quantity; do not multiply cans or bags yourself, and do not take the
   amount of money. Report a low confidence when the handwriting is ambiguous.
@@ -104,16 +114,50 @@ Rules that matter for accounting:
   previous / current reading), list every register in `registers` exactly as printed. Never compute them.
 - Boxes: `quantity_box` is [ymin, xmin, ymax, xmax] on a 0-1000 scale of the page image (0,0 top-left),
   tight around the printed total quantity. Omit a box rather than guess.
-- One document usually yields one line. Multiple fuel types on one invoice yield one line each.
+- One line per billed quantity: multiple fuel types on one invoice yield one line each, and an image that
+  holds several bills, receipts or billing periods yields one line for each of them.
+- A page with no consumption quantity on it (a payment receipt, a money-only summary, a water or phone
+  bill, a blank form) yields no lines. A sample or specimen bill that prints a quantity is read normally.
 - Set confidence below 0.7 when a value is hard to read or ambiguous, and say why in warnings.
 - Do not invent fields. Leave optional fields null when absent."""
 
 
-def extract(data: bytes, mime_type: str) -> ExtractedDocument:
+def extract(
+    data: bytes,
+    mime_type: str,
+    *,
+    model: str | None = None,
+    thinking: str | None = None,
+    media_resolution: str | None = None,
+    use_cache: bool = True,
+    meta: dict | None = None,
+) -> ExtractedDocument:
+    """Read one document. Model, thinking effort and image resolution default to the EXTRACT_* settings, and each can be
+    overridden per call (the benchmark does, to compare models on the same bills).
+
+    If the configured reader is unavailable (quota, outage, no access) and the caller did not pick a model, the bill is read
+    by the general model instead and every line is capped below the confidence the UI trusts, so a degraded read is always
+    shown to the supplier as "please check" and never passes as a normal one."""
+    s = get_settings()
     prompt = "Extract the activity data from this document."
-    return get_gemini().generate_structured(
-        prompt, ExtractedDocument, images=[ImagePart(data=data, mime_type=mime_type)], system=SYSTEM
-    )
+    chosen = model or s.extract_model or None
+    think = thinking if thinking is not None else (s.extract_thinking_level or None)
+    res = media_resolution if media_resolution is not None else (s.extract_media_resolution or None)
+    images = [ImagePart(data=data, mime_type=mime_type)]
+    try:
+        return get_gemini().generate_structured(prompt, ExtractedDocument, images=images, system=SYSTEM, model=chosen,
+                                                thinking=think, media_resolution=res, use_cache=use_cache, meta=meta)
+    except genai_errors.APIError as exc:
+        code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        if model is not None or code not in (403, 404, 429, 503) or not chosen or chosen == s.gemini_model:
+            raise
+    doc = get_gemini().generate_structured(prompt, ExtractedDocument, images=images, system=SYSTEM, model=s.gemini_model,
+                                           use_cache=use_cache, meta=meta)
+    for ln in doc.lines:
+        ln.confidence = min(ln.confidence, FALLBACK_CONFIDENCE)
+    doc.confidence = min(doc.confidence, FALLBACK_CONFIDENCE)
+    doc.warnings.append(f"Read by the fallback reader ({s.gemini_model}) because {chosen} was unavailable; please check the figures.")
+    return doc
 
 
 def _clean_box(b: list[int] | None) -> list[int] | None:
@@ -140,9 +184,14 @@ def to_activity_lines(
     source_doc_id: str,
     site_id: str | None,
     country: str | None = None,
+    disagreements: list | None = None,
 ) -> list[ActivityLine]:
+    """`disagreements` come from the second reader (see second_reader.agree); each becomes a failed `readers` check on its line."""
+    by_line: dict[int, list] = {}
+    for d in disagreements or []:
+        by_line.setdefault(max(d.line_index, 0), []).append(d)
     out: list[ActivityLine] = []
-    for ln in doc.lines:
+    for idx, ln in enumerate(doc.lines):
         try:
             et = EnergyType(ln.energy_type)
             unit = Unit(ln.unit)
@@ -166,7 +215,9 @@ def to_activity_lines(
                 vendor=doc.vendor,
                 amount=doc.total_amount,
                 currency=doc.currency,
-                confidence=ln.confidence,
+                # A figure from a document the reader itself calls "other" (a water bill, a tax coupon, a worked
+                # example), or a line it could not place as a fuel, is never taken silently: it becomes a question.
+                confidence=min(ln.confidence, NOT_ENERGY_CONFIDENCE) if (doc.doc_type == "other" or et == EnergyType.OTHER) else ln.confidence,
                 tier="primary",
                 notes=ln.evidence,
                 quantity_box=_clean_box(ln.quantity_box),
@@ -177,6 +228,10 @@ def to_activity_lines(
         )
         # The bill checks itself. The amount is the whole invoice's, so the price
         # check only means something when this is the only energy line on it.
+        if idx in by_line:
+            ds = by_line[idx]
+            alt = next((d.alt_quantity for d in ds if d.alt_quantity is not None), None)
+            line = with_check(line, LineCheck(id="readers", status="fail", detail="; ".join(d.detail for d in ds), alt_quantity=alt))
         line = with_check(line, check_index(line.registers, line.quantity, line.unit.value))
         if len(doc.lines) == 1:
             line = with_check(line, check_price(line.amount, line.currency, line.quantity, line.unit.value, et.value, country))

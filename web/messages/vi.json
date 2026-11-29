@@ -154,6 +154,7 @@
     "placeholder": "Nhập câu trả lời",
     "quickLabel": "Trả lời nhanh",
     "quickReadings": "Dùng {qty} {unit}, con số theo chỉ số công tơ.",
+    "quickSecond": "Dùng {qty} {unit}, con số của lần đọc thứ hai.",
     "quickPrinted": "Con số in trên hóa đơn, {qty} {unit}, là đúng.",
     "quickSimilar": "Tương tự các tháng khác.",
     "quickDidntRun": "Thiết bị không chạy.",
@@ -204,6 +205,7 @@
       "gap": "Không có bản ghi {energy} cho {months} ({n} tháng)",
       "unitHours": "{energy} ghi theo giờ chạy; cần lít/giờ",
       "lowConfidence": "Một giá trị {energy} khó đọc; hãy xác nhận",
+      "readersDiffer": "Một hóa đơn {energy}: hai lần đọc không khớp nhau; hãy kiểm tra",
       "indexMismatch": "Một hóa đơn {energy}: chỉ số công tơ không khớp với tổng; hãy kiểm tra",
       "priceImplausible": "Một hóa đơn {energy}: đơn giá có vẻ bất thường; hãy kiểm tra",
       "outlier": "Một tháng {energy} lệch nhiều so với mức thường lệ; hãy kiểm tra"

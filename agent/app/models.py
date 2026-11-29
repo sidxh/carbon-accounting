@@ -168,9 +168,10 @@ class MeterRegister(BaseModel):
 class LineCheck(BaseModel):
     """Result of one deterministic plausibility check on an activity line."""
 
-    id: Literal["index", "price", "season"]
+    id: Literal["index", "price", "season", "readers"]
     status: Literal["pass", "fail", "confirmed"]
     detail: str = ""
+    alt_quantity: float | None = None  # "readers" only: what the second reader read, offered to the supplier
 
 
 class ActivityLine(BaseModel):

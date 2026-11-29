@@ -31,7 +31,7 @@ here is decoration: remove any one and a feature stops.
 
 | Google service | What it does in NetZero | Where |
 |---|---|---|
-| **Gemini 3.5 Flash-Lite on Vertex AI** (global endpoint) | Reads every bill (photo, scan, PDF, handwriting) into a strict schema with a box around each figure; phrases the follow-up question; maps a customer's question wording to our fields | [`agents/extractor.py`](agent/app/agents/extractor.py), [`gemini.py`](agent/app/gemini.py), [`agents/filler.py`](agent/app/agents/filler.py) |
+| **Gemini on Vertex AI** (global endpoint; bill reader `EXTRACT_MODEL`, default Gemini 4 Hydrogen with thinking low, falling back to Flash-Lite with confidence capped at 0.65 when Hydrogen is unavailable; optional second reader `VERIFY_MODEL`, off) | Reads every bill (photo, scan, PDF, handwriting) into a strict schema with a box around each figure; phrases the follow-up question; maps a customer's question wording to our fields | [`agents/extractor.py`](agent/app/agents/extractor.py), [`gemini.py`](agent/app/gemini.py), [`agents/filler.py`](agent/app/agents/filler.py) |
 | **Google ADK** (Agent Development Kit) | Runs the reconciler agent whose only tools record a resolution against the pending issue | [`agents/reconciler.py`](agent/app/agents/reconciler.py) |
 | **google-genai SDK** | One client for every model call: structured output (`response_schema`), Vertex mode with Application Default Credentials, a rate limiter and an on-disk cache | [`gemini.py`](agent/app/gemini.py) |
 | **Google Solar API** (building insights) | Measures the real roof: area, panel layouts and yearly kWh, so solar is sized to the site, not guessed | [`solar.py`](agent/app/solar.py), [`advisor.py`](agent/app/advisor.py) |
@@ -71,10 +71,10 @@ template. One model call reads a bill into the same schema whatever its language
 - **Duplicates and gaps:** the same bill photographed twice is counted once; a missing month in a periodic carrier is
   asked about.
 
-Evidence: 80 labelled synthetic bills (31 Vietnamese, 42 Japanese, 7 Australian) drawn in the style of EVN, Chubu
-Electric Power Miraiz, Toho Gas, SA Power Retail and local fuel dealers. The full 31-bill Japanese year (zip, PDFs, photos,
-a sideways scan, a fax, hand-written slips, a misprint, a missing month, a duplicate) is read 31 of 31 correctly; see
-[EVALUATION.md](EVALUATION.md) for all measured numbers.
+Evidence: a held-out benchmark of real-world documents (417 in all, about 271 distinct bills in 180 layouts from 16
+countries, plus look-alike pages with no consumption on them). On 128 documents set aside before any model ran, the
+reader left 1 of 86 bills silently wrong and read 96.5 % fully right; see [EVALUATION.md](EVALUATION.md) 6b. The 80
+synthetic sample bills (and the 31-bill Japanese year, read 31 of 31) are a regression check.
 
 ## 4. What the model does, and what it never does
 
@@ -88,7 +88,7 @@ a sideways scan, a fax, hand-written slips, a misprint, a missing month, a dupli
 The extractor copies quantities from the document and is told never to derive them from amounts. A quantity the
 model gets wrong is caught by checks that need no model (section 7).
 
-## 5. How latency stays at a few seconds
+## 5. Where the seconds go
 
 Where the seconds go, and what we did about each:
 
@@ -96,15 +96,15 @@ Where the seconds go, and what we did about each:
 |---|---|---|
 | **One model call per bill**, strict `response_schema`, no tool loop; a retry only on a transient 503 or 429 | A bill costs one round trip, not a conversation | [`agents/extractor.py`](agent/app/agents/extractor.py), [`gemini.py`](agent/app/gemini.py) |
 | **Four bills in flight at once** from the browser; a zip is unpacked client-side into the same pool | A 31-bill year is bounded by the slowest quarter of the work, not the sum | [`documents/page.tsx`](web/src/app/r/[rid]/documents/page.tsx) (`PARALLEL = 4`), [`lib/bill-files.ts`](web/src/lib/bill-files.ts) |
-| **Flash-Lite on Vertex AI**, global endpoint | Fast model, no free-tier 503s; a Vertex call measured at 2.6 s | `GEMINI_MODEL`, `GOOGLE_GENAI_USE_VERTEXAI` in [`settings.py`](agent/app/settings.py) |
+| **Vertex AI, global endpoint, one reader**; Gemini 4 Hydrogen with thinking low reads a bill in about 8 s (median, p95 20 s on the held-out test). The old reader, Flash-Lite, took about 4 s but left five times as many silent errors; Argon matched Hydrogen at about 35 s a bill, and a second reader added time without removing silent errors | `EXTRACT_MODEL`, `EXTRACT_THINKING_LEVEL`, `GEMINI_MODEL`, `GEMINI_TIMEOUT_S`, `GOOGLE_GENAI_USE_VERTEXAI` in [`settings.py`](agent/app/settings.py) |
 | **No model in the maths path**: checks, reconcile `prepare()`, factor choice, inventory, advisor, packs, VSME | Compute and export are milliseconds of Python | [`checks.py`](agent/app/checks.py), [`calculator.py`](agent/app/calculator.py) |
 | **One or two model calls per chat turn**; the first question of a session is one call | A reply never waits on a chain of agents | [`agents/reconciler.py`](agent/app/agents/reconciler.py) |
 | **On-disk Gemini response cache** keyed on model, prompt, file bytes and schema, plus a client-side RPM/RPD limiter | A re-run, a test and a demo cost no quota and return instantly; a batch never trips a 429 storm | [`gemini.py`](agent/app/gemini.py) |
 | **Cached Solar, Geocoding and PVGIS responses**; API keys added to the request only, never to a cache key or log | Repeat advisor views are free and fast | [`solar.py`](agent/app/solar.py) |
 | **Evidence rendered on demand**, one page at a time, as an image | "Show bill" does not wait for a whole PDF | [`evidence.py`](agent/app/evidence.py) |
 
-Measured (details in [EVALUATION.md](EVALUATION.md)): the 31-bill Japanese pack reads in 6 to 7 s on the live app (timed by hand, drop to last file); one Vertex call
-about 2.6 s. Cloud Run is scaled to zero between uses (`--min-instances 0`, [`infra/deploy.sh`](infra/deploy.sh)), so
+Measured (details in [EVALUATION.md](EVALUATION.md)): the 31-bill Japanese pack reads in 115 s with four bills in flight
+(6.7 s per bill, nothing cached). Cloud Run is scaled to zero between uses (`--min-instances 0`, [`infra/deploy.sh`](infra/deploy.sh)), so
 the first request after a quiet period pays a cold start; that is a cost decision, not a design limit.
 
 ## 6. Grounding and citing: the chain behind every number
@@ -153,6 +153,12 @@ disprove itself ([`checks.py`](agent/app/checks.py), pure functions, silence is 
   [`data/price_bands/price_bands.csv`](data/price_bands/price_bands.csv), applied only when a bill has a single
   energy line so an invoice total is never misread as a unit price.
 - **season**: a month far from the carrier's own pattern ([`reconcile_tools.py`](agent/app/reconcile_tools.py)).
+- **register running backwards**: a meter register with negative consumption (solar export, net metering) means the
+  figure may be net of export, so the supplier confirms the electricity bought from the grid (Scope 2).
+- **one-digit disagreement**: meter readings that differ from the quantity in exactly one digit are a question even when
+  a per-register figure agrees, because the same digit was probably misread twice.
+- **not energy**: a figure from a document the reader itself classes as not an energy bill (a water bill, a tax
+  coupon), or a line it cannot place as a fuel, is always a question.
 
 A failed check becomes a question to the supplier, with a suggested corrected quantity, not a silent edit.
 
