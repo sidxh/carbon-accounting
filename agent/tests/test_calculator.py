@@ -71,7 +71,7 @@ def test_australia_market_uses_residual_mix_and_state_for_location(lib):
     loc = next(l for l in r.lines if l.basis == "location")
     mkt = next(l for l in r.lines if l.basis == "market")
     assert loc.factor_id == "AU-SA-grid-2024-loc" and loc.kg_co2e == pytest.approx(230)
-    assert mkt.method == "residual_mix" and mkt.kg_co2e == pytest.approx(680)
+    assert mkt.method == "residual_mix" and mkt.kg_co2e == pytest.approx(810)
 
 
 # -- scope 1 ---------------------------------------------------------------

@@ -46,13 +46,14 @@ Real suppliers do not have clean exports. NetZero is built for the range, in the
 
 - **Languages:** Japanese, Vietnamese and English bills, read natively (no translation step), with the supplier's chat
   and the questions in English, Vietnamese or Japanese.
-- **Tested on real-world bills, held out:** a benchmark of 417 documents (about 271 distinct bills in 180 layouts from
-  16 countries: public images of real bills, issuer specimens and simulated captures, plus 87 look-alike pages with no
-  consumption on them). On 128 of them set aside before any model ran, Gemini 4 Hydrogen read 96.5 % of bills fully right
-  and left 1 of 86 silently wrong; every other wrong reading became a question to the supplier. The previous reader left
-  5 of 86 silently wrong. Details, intervals and limits in [EVALUATION.md](EVALUATION.md) 6b. The 80 synthetic sample
+- **Tested on real-world bills, held out:** 539 documents from 49 countries (415 bills in 520 layouts, including 92
+  business bills, plus 124 look-alike pages with no consumption on them), labelled by two independent readers and frozen
+  before the reader saw them. Gemini 4 Hydrogen read 97.6 % of bills fully right; 2 of 415 had a wrong total that was
+  not turned into a question (7 of 415 counting the right total split into different rows). An earlier round of 128
+  documents compared readers: the previous reader left 5 of 86 bills silently wrong, Hydrogen 1. Details, intervals
+  and limits in [EVALUATION.md](EVALUATION.md) 6b. The 80 synthetic sample
   bills (31 Vietnamese, 42 Japanese, 7 Australian) remain as a regression check, not a measure of accuracy.
-- **Formats:** PNG, JPG and PDF, one at a time or a whole zip dropped on the page; four read in parallel.
+- **Formats:** PNG, JPG and PDF, one at a time or a whole zip dropped on the page; up to 16 read in parallel.
 - **Digital or paper:** printed and digital bills, phone photos taken at an angle, a flatbed scan fed in sideways, a fax
   with streaks, and hand-written slips, including Japanese Reiwa-era dates.
 - **Shapes of bill:** electricity with day and night meter registers; city gas in m3 over two months; diesel, petrol,
@@ -94,7 +95,7 @@ scripts/dev.sh seed        # create the evaluator accounts in the emulator
 Tests and checks:
 
 ```bash
-cd agent && .venv/bin/pytest -m "not slow"                     # 232 tests, no network, no model
+cd agent && .venv/bin/pytest -m "not slow"                     # 248 tests, no network, no model
 cd agent && PYTHONPATH=. .venv/bin/python -m scripts.eval_extraction            # reader accuracy on the golden set
 cd agent && PYTHONPATH=. .venv/bin/python -m scripts.eval_questionnaires        # questionnaire fill accuracy
 cd web && npx tsc --noEmit && pnpm lint
@@ -112,6 +113,7 @@ infra/        Cloud Run, Cloud Build, Firestore and Storage rules, deploy.sh
 ## Data and honesty
 
 The sample bills are synthetic, drawn in the languages, formats and issuers' styles above; no real supplier's data has
-gone through the system. Emission factors are transcribed from the cited public sources; rows marked `VERIFY`
-in `data/factors/` and `data/levers/` should be re-checked against the source before a real disclosure. Solar
+gone through the system. Emission factors are transcribed from the cited public sources and were checked against the official
+publications on 2026-11-30 (11 corrected; one Indonesian row still unverified, see EVALUATION.md 2.3). Rows
+marked `VERIFY` in `data/levers/` (reduction levers, solar costs) are estimates still to be checked against their sources. Solar
 installed-cost and tariff bands are analyst estimates and are labelled that way in the product.

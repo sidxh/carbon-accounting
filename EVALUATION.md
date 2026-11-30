@@ -98,8 +98,11 @@ Every row in [`data/factors/`](data/factors) carries `source_name`, `source_url`
 | Global fuels | IPCC 2006 Guidelines, Vol. 2 | https://www.ipcc-nggip.iges.or.jp/public/2006gl/vol2.html |
 | Energy content for fuels (kWh, MJ answers) | EFRAG VSME Digital Template 1.3.0, Fuel Conversion Parameters | https://xbrl.efrag.org/downloads/vsme/VSME-Digital-Template-1.3.0.xlsx |
 
-Status, stated plainly: values were transcribed from these public sources for the demo. Rows whose `notes` say
-`VERIFY` are flagged for a check against the source before a real disclosure.
+Status, stated plainly: values were transcribed from these public sources. On 2026-11-30 every row that had been
+marked `VERIFY` (22) was checked against the official publication: 10 matched, 11 were corrected (for example Japan's
+grid factor to 0.423 for FY2023 and FY2024, Japanese city gas to 2.05 kg/m3, Vietnam 2024 to 0.6187, Singapore 2023
+and 2024 to 0.412 and 0.402, coal to the industrial grade), and one is marked `NOT VERIFIED` (Indonesia publishes
+per grid system, not a national value). Each checked row's notes name the source and the old value.
 
 ## 3. Checks on the bills
 
@@ -186,14 +189,19 @@ All reproducible from the repo (commands in [README.md](README.md)); figures fro
 
 | Measure | Result |
 |---|---|
-| Automated tests | 232 (`pytest -m "not slow"`), none need a network or a model |
+| Automated tests | 248 (`pytest -m "not slow"`), none need a network or a model |
 | Pack bills read correctly (the 31 Japanese sample files) | 31 of 31 (a regression check on clean synthetic bills, not a measure of accuracy; see 6b) |
 | Golden-set core field accuracy (energy type, quantity, unit, period) | 100 % (target at least 90 %). The set is synthetic and was tuned against, so this is a regression gate only; the held-out numbers are in 6b |
 | Quantity box overlap with the labelled box | IoU of 0.5 or better on 86.7 % of images, mean 0.71 |
-| Self-checks on clean bills | No false alarm on 30 of 30; the planted misread is caught |
-| Questionnaire cells filled | 41 of 41 correct offline and with the live model; 0 wrong numbers, 0 unsafe fills |
-| The 31-bill Japanese pack, nothing cached (Gemini 4 Hydrogen, measured by script, 2026-11-29) | 19 to 23 s with 16 in flight (two runs); 29 s with 8; 54 s with 4; 27 s with 31 |
-| One bill read by Gemini 4 Hydrogen | Median 7.9 s, p95 20 s (held-out test) |
+| Wrong readings turned into a question (539 held-out documents, first read) | 11 of 15 (the other 4 are the silent errors in 6b); 15 % of correct bills still get a question |
+| Same total per fuel when a document is read twice | 526 of 539 (97.6 %) |
+| Questionnaire cells filled, our five sheets (CDP SME, EFRAG VSME, three bespoke) | 41 of 41 correct offline and with the live model; 0 wrong numbers, 0 unsafe fills |
+| Questionnaire cells, 10 real buyer workbooks found online (Tokai Rika, KDDI, Meidensha, Welsh Government, US auto Suppliers Partnership, Ahold Delhaize, NZ MFAT, Emitwise, Sustainability Advantage, hotel tool), live model | Buyer's own entries and formulas kept 87 of 87; questions we cannot answer left alone 150 of 158; known figures placed 2 of 23 numbers and 5 of 19 texts (the rest left for the supplier); 8 cells written where they should not be (3 right number one column off in multi-column calculators, 3 answers on the wrong question, 1 revenue in VND under a yen question, 1 sentence instead of a dropdown entry). Complex buyer calculators are the weak spot |
+| Bill to CO2e end to end (v4 held-out bills: reading, unit conversion, factor choice, arithmetic) against an independent calculation from the label | 122 of 129 computable bills within 1 %; in the countries the factor library covers (JP, VN, TH, SG, ID, IN, AU; 87 bills) 78 within 1 %, 5 asked about, 3 silently off (all reading cases), 1 without a factor. Bills from other countries have no grid factor in the library and are not computed |
+| Supplier questions on generated supplier years with planted problems (no model; `scripts/bench/reconcile_bench.py`) | missing months, duplicate bills, x10 and /10 slips, generator hours, hard-to-read bills, meter mismatches, bills outside the year: 400 of 400 caught; a duplicate read 1 kWh differently 50 of 50; a x3 slip without meter readings 46 of 50; a x1.5 slip 1 of 50 (inside normal monthly variation); 1 false alarm in 100 clean years (a genuine 2.6x summer peak) |
+| A large supplier's year: 120 held-out documents, 16 in flight, nothing cached | 74 s in all, 0 failures, median 8.4 s and p95 12.4 s per document |
+| The 31-bill Japanese pack, nothing cached (Gemini 4 Hydrogen, measured by script, 2026-11-29/30) | 19 to 23 s with 16 in flight (three runs); 29 s with 8; 54 s with 4; 27 s with 31 |
+| One bill read by Gemini 4 Hydrogen | Median 7.8 s, p95 16 s (539 held-out documents, second read) |
 
 The golden set is synthetic and drawn by [`data/golden/render.py`](data/golden/render.py), with its ground truth in
 `labels.json`; the Japanese pack has its own, in `labels_pack.json`, kept apart so the accuracy gate is not held to the hard
@@ -203,34 +211,57 @@ questionnaire filler by [`scripts/eval_questionnaires.py`](agent/scripts/eval_qu
 ## 6b. Held-out bill-reading benchmark
 
 The "100 %" above was measured on bills we drew ourselves and tuned the reader against, so it says little about bills
-we have never seen. It is replaced by a benchmark of real-world documents that is split once, frozen, and scored once.
-Code in [`agent/scripts/bench/`](agent/scripts/bench/) (`run_v3.py`, `build_v3.py`); data (not committed) in `data/bench/`.
-
-**The data.** 417 documents: 330 bills and 87 "non-bills" (pages with no consumption figure on them, such as a page-1
-money summary, a payment receipt, a water or phone bill, a solar sell-back slip). The bills cover about 271 distinct
-underlying bills in 180 layouts from 16 countries: 232 are public images of real bills found online (households and
-some businesses, including a Vietnamese industrial-park bill with a x400 meter multiplier and Thai and Japanese
-high-voltage bills), 62 are issuer specimen bills and 36 are simulated captures (fax, phone photo, low resolution) of
-those. Nothing was picked for being easy: everything image search returned that was a real, legible energy bill was
-kept; fakes from template-selling sites (about 90) were removed. None of it is a real NetZero customer's bill.
-
-**Labels.** Every new document was read by hand by one labeller (Claude, a different model family from the Gemini
-readers) before any Gemini model saw it, with an arithmetic cross-check wherever the bill allows one (meter readings x
-multiplier, tier rows, day + night, quantity x unit price); 56 of the 86 test bills have such a check. On the test,
-all three Gemini readers agree with the label on 77 of 86 bills and at least one does on 84; the other two are
-net-metering bills, labelled with the electricity bought from the grid on purpose (Scope 2).
-
-**The split.** 128 documents (86 bills, 42 non-bills, 61 layouts, 13 countries) were set aside as the test before any
-model ran, by whole layout and whole bill, and the list was fingerprinted (`a3c232578abf8b91`). Nothing was tuned on
-them. Layouts used while building the earlier version of this benchmark stay on the development side, which leaves
-only 4 Vietnamese bills in the test.
+we have never seen. It is replaced by benchmarks of real-world documents that are labelled, frozen, and only then read.
+Code in [`agent/scripts/bench/`](agent/scripts/bench/) (`run_v3.py`, `build_v3.py`, `build_v4.py`); data (not
+committed: third-party images, kept for private evaluation) in `data/bench/`. None of it is a real NetZero customer's bill.
 
 **What counts as a mistake.** A *silent* error is a bill whose energy type, quantity or unit is wrong and which the
 product does not turn into a question (the line's own confidence below 0.7, or a failed self-check), or a non-bill
-given a confident figure. A wrong figure that becomes a question is not silent: the supplier sees it with the bill.
-Intervals are Wilson 95 %, per document.
+(a page with no consumption on it: a payment receipt, a money-only page, a water or phone bill) given a confident
+figure. A wrong figure that becomes a question is not silent: the supplier sees it with the bill. Intervals are Wilson
+95 %, per document.
 
-**Held-out test, read once per reader:**
+### The current test (v4): 539 documents nothing was tuned on
+
+**The data.** Found by image and PDF search in 30+ countries (8,708 hits, 4,085 new distinct images, none a copy of an
+earlier benchmark image), screened by eye, and kept only if the bill's layout was new to us: 539 documents, 415 bills
+and 124 non-bills, from 49 countries and 520 layouts; 92 business bills (demand charges, high voltage, company
+accounts), 31 PDF files; 239 public images of real customers' bills and 176 issuer sample bills. Japan 40 bills;
+Vietnam 1 (Vietnamese bills are covered by the earlier round below).
+
+**Labels.** Two Claude readers labelled every document independently, one blind to the other, before any Gemini model
+saw it; they agreed on 96 % (563 of 586 candidates). Each disagreement was settled against the bill (printed totals,
+meter arithmetic) or the document was dropped (4). The set and its labels were fingerprinted (`35e743e260f9d351`) and
+the rules written down (`PREREG_v4.md`) before reading.
+
+**Result.** Read by the deployed reader (Gemini 4 Hydrogen, thinking low, one reader):
+
+| | Bills fully right | Bills silently wrong (strict) | Bills silently wrong (total per fuel) | Non-bills given a false figure | Median / p95 per document |
+|---|---|---|---|---|---|
+| **First read** (pre-registered, code as deployed on 29 Nov) | **405/415 (97.6 %, CI 96-99 %)** | 7/415 (1.7 %, CI 0.8-3.4 %) | **2/415 (0.5 %, CI 0.1-1.7 %)** | 2/124 (1.6 %) | 8.8 / 78 s |
+| Second read, after the unit fix below | 402/415 (96.9 %) | 10/415 (2.4 %, CI 1.3-4.4 %) | 3/415 (0.7 %, CI 0.2-2.1 %) | 3/124 | 7.8 / 16 s |
+
+*Strict* is the pre-registered rule: every line must match the label row for row. *Total per fuel* asks whether the
+amount of each fuel on the bill is right. Most strict errors are the same consumption split differently: the reader
+listed sub-periods or tariff rows where the label has one total, or the reverse (19 + 5 = 24 kWh; 377 + 497 + 159 =
+1,033 kWh; 12,192 + 69,888 = 82,080 kWh). What remains is real: an extra line taken from a previous month's receipt
+stub printed on the same page, a missed second LPG line, a gas slip read as city gas where the label says LPG (the
+type is not printed), and one Turkish bill read as 414.6 kWh instead of 790.9. Non-bills: last year's figure on a
+Korean payment slip, and a month taken from a 12-month history table. The two reads differ by normal read-to-read
+variation; one of the second read's extra "non-bill" errors is a therms bill we mislabelled, read correctly.
+
+By slice (first read, total per fuel): business 0 of 92 silent, household 2 of 323; photos and scans 2 of 123,
+digital bills 0 of 292; 15 % of bills had at least one correct line the supplier is still asked to confirm.
+
+**Units the product did not keep.** 34 further bills print only therms, CCF, gallons or MJ. On the first read the
+model converted them itself (24 of 26 right, one silently wrong: 33.25 CCF taken as 33.25 m3). The reader now copies
+the printed unit and code converts it with fixed factors (`PRINTED_UNIT_CONVERSIONS` in the extractor); on the second
+read 34 of 34 kept the printed unit and 33 of 34 copied the printed figure exactly.
+
+### The earlier round (v3): 128 held-out documents, three readers compared
+
+417 documents (330 bills, 87 non-bills, 16 countries); 128 set aside as the test (fingerprint `a3c232578abf8b91`),
+labelled by one Claude labeller with arithmetic checks, read once per reader:
 
 | Reader | Bills fully right | Bills silently wrong | Non-bills given a false figure | Median / p95 per bill |
 |---|---|---|---|---|
@@ -239,39 +270,44 @@ Intervals are Wilson 95 %, per document.
 | Gemini 4 Argon, thinking high | 83/86 (96.5 %) | 1/86 (1.2 %) | 1/42 | 35 / 106 s |
 | Hydrogen, Argon re-reading doubtful bills | 83/86 (96.5 %) | 1/86 (1.2 %) | 1/42 | 32 / 111 s |
 
-(Gemini 4 rows include two code checks added from development results before the test was read; see below.)
+A second Claude reader, blind to the labels, agreed with all 35 of 35 bills in a random 50-document sample of this test.
 
 **Why one reader.** A second reader only helps when it catches an error the first one made and the checks did not.
-On the test it was called on 59 % of documents and changed no silent outcome; on development (870 reads) it removed one
-bill error and added 34 needless questions, at four times the time per bill. The errors that remain are ones every model
-made, so two readers agree on them. The product reads with Hydrogen alone; the second-reader code stays, off
-(`VERIFY_MODEL`).
+On the v3 test it was called on 59 % of documents and changed no silent outcome; on development (870 reads) it removed
+one bill error and added 34 needless questions, at four times the time per bill. The product reads with Hydrogen alone;
+the second-reader code stays, off (`VERIFY_MODEL`).
 
-**Development split** (290 documents, read three times): Hydrogen left 7 of 732 bill reads silently wrong (1.0 %).
-What we changed from it, each a general rule, measured on development only:
+**What was changed, from development documents only** (the 290 v3 development documents; never from a test):
 - a figure from a document the reader itself calls "not energy", or of type "other", is always a question;
 - a meter register running backwards (solar export, net metering) fails the meter check and asks for the electricity
   bought from the grid;
 - a quantity whose meter readings differ from it by exactly one digit is a question even when a per-register figure
-  agrees (this one came from looking at a test error; on development it never fired);
-- three instruction changes: energy exported to the grid is never consumption, gas is read in the unit it is billed
-  in, and an image holding several bills or months gives one line each. On development (290 documents) bills fully
-  right went from 96.3 % to 97.5 % and clean non-bills from 39 to 42 of 45, with no document worse.
+  agrees;
+- energy exported to the grid is never consumption, gas is read in the unit it is billed in, and an image holding
+  several bills or months gives one line each;
+- printed units the inventory does not keep are copied as printed and converted in code. On development the unit fix
+  changed nothing (bills silently wrong 2 of 244 before and after);
+- a bill whose billing period is not printed (no dates, or no year) was dropped without a question (22 of the 539 v4
+  documents, found by the end-to-end check); it is now kept in the reporting year at low confidence, so it is asked about;
+- LPG billed in m3 (Japanese LP gas: 1 kg = 0.502 m3, MOE manual) and natural gas billed in kWh (DEFRA 2024 gross CV
+  factor) now convert to a factor; before, those bills had no CO2e figure.
 
-The 31-bill Japanese sample pack reads 31 of 31 with Hydrogen in 19 to 23 s with 16 bills in flight (54 s with four).
+The 31-bill Japanese sample pack reads 31 of 31 with Hydrogen in about 20 s with 16 bills in flight (54 s with four).
 
-**What it does not show.** The test has 86 bills, so Hydrogen, Argon and the two-reader setup are tied there, not
-proven equal; the upper bound on the silent rate is about 6 % per bill. Labels come from one labeller. Household bills
-dominate; there are about 25 business or factory bills and 4 Vietnamese bills in the test. Errors still seen: a solar
-sell-back slip read as consumption (all readers, before the instruction change), digits misread in a simulated fax, and
-a worked example table read as a bill.
+**What it does not show.** Labels are by Claude models (two independent readers on v4), not by people. Household bills
+still outnumber business bills about 3 to 1; Vietnam is in v3, not v4. "Silently wrong" is 2 to 3 bills in 415 by total
+per fuel (under 1 %) and 7 to 10 row by row (about 2 %); it is not zero.
 
 ## 7. What we do not claim
 
-- Bill reading is measured on public images of real bills, issuer specimens and simulated captures, not on NetZero
-  customers' bills; the held-out test has 86 bills and one labeller, and the silent-error rate is "about 1 in 100", not zero.
+- Bill reading is measured on public images of real bills and issuer samples, not on NetZero customers' bills; labels
+  are by Claude models, and on 415 held-out bills 2 to 3 were silently wrong by total per fuel (under 1 %) and 7 to 10 row by row
+  (about 2 %), not zero.
 - The synthetic demo bills are synthetic, so no real supplier's data has gone through this.
-- Factors are transcribed from public sources; `VERIFY` rows need a source check before a real disclosure.
+- Factors are transcribed from public sources and were checked against them on 2026-11-30 (one Indonesian row is
+  still unverified); grid factors exist only for JP, VN, TH, SG, ID, IN and AU, with global fuel factors elsewhere.
+- Real buyer questionnaires with complex calculator layouts are mostly left for the supplier to complete; in 10 real
+  workbooks 8 cells were written where they should not have been.
 - Price bands and solar installed costs are analyst estimates.
 - Scope 3 is out of scope. Product footprints (PACT, Catena-X) are out of scope.
 - Buyer portals (Secaro, Project Gigaton and similar) are not integrated; the answer pack carries the same numbers.

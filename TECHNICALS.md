@@ -71,9 +71,9 @@ template. One model call reads a bill into the same schema whatever its language
 - **Duplicates and gaps:** the same bill photographed twice is counted once; a missing month in a periodic carrier is
   asked about.
 
-Evidence: a held-out benchmark of real-world documents (417 in all, about 271 distinct bills in 180 layouts from 16
-countries, plus look-alike pages with no consumption on them). On 128 documents set aside before any model ran, the
-reader left 1 of 86 bills silently wrong and read 96.5 % fully right; see [EVALUATION.md](EVALUATION.md) 6b. The 80
+Evidence: a held-out benchmark of 539 real-world documents from 49 countries (415 bills in 520 layouts, plus 124
+look-alike pages with no consumption on them), frozen before the reader saw them. The reader read 97.6 % of bills fully
+right and left 2 of 415 with a wrong total that was not turned into a question; see [EVALUATION.md](EVALUATION.md) 6b. The 80
 synthetic sample bills (and the 31-bill Japanese year, read 31 of 31) are a regression check.
 
 ## 4. What the model does, and what it never does
@@ -85,8 +85,10 @@ synthetic sample bills (and the 31-bill Japanese year, read 31 of 31) are a regr
 | Maps the wording of a buyer's question to one of our fields ([`agents/filler.py`](agent/app/agents/filler.py)) | Finds where each answer goes in the sheet ([`agents/harvest.py`](agent/app/agents/harvest.py)), computes the value ([`facts.py`](agent/app/facts.py)), writes it |
 | Nothing else | Picks the emission factor ([`factor_library.py`](agent/app/factor_library.py)), multiplies ([`calculator.py`](agent/app/calculator.py)), sizes solar ([`advisor.py`](agent/app/advisor.py)), fills the VSME file ([`vsme.py`](agent/app/vsme.py)) |
 
-The extractor copies quantities from the document and is told never to derive them from amounts. A quantity the
-model gets wrong is caught by checks that need no model (section 7).
+The extractor copies quantities from the document and is told never to derive them from amounts or convert them.
+A bill printed in therms, CCF, gallons or MJ is read in that unit and converted in code with fixed factors
+(`PRINTED_UNIT_CONVERSIONS`), keeping the printed figure beside the converted one. A quantity the model gets wrong is
+caught by checks that need no model (section 7).
 
 ## 5. Where the seconds go
 
@@ -96,7 +98,7 @@ Where the seconds go, and what we did about each:
 |---|---|---|
 | **One model call per bill**, strict `response_schema`, no tool loop; a retry only on a transient 503 or 429 | A bill costs one round trip, not a conversation | [`agents/extractor.py`](agent/app/agents/extractor.py), [`gemini.py`](agent/app/gemini.py) |
 | **Four bills in flight at once** from the browser; a zip is unpacked client-side into the same pool | A 31-bill year is bounded by the slowest quarter of the work, not the sum | [`documents/page.tsx`](web/src/app/r/[rid]/documents/page.tsx) (`PARALLEL = 4`), [`lib/bill-files.ts`](web/src/lib/bill-files.ts) |
-| **Vertex AI, global endpoint, one reader**; Gemini 4 Hydrogen with thinking low reads a bill in about 8 s (median, p95 20 s on the held-out test). The old reader, Flash-Lite, took about 4 s but left five times as many silent errors; Argon matched Hydrogen at about 35 s a bill, and a second reader added time without removing silent errors | `EXTRACT_MODEL`, `EXTRACT_THINKING_LEVEL`, `GEMINI_MODEL`, `GEMINI_TIMEOUT_S`, `GOOGLE_GENAI_USE_VERTEXAI` in [`settings.py`](agent/app/settings.py) |
+| **Vertex AI, global endpoint, one reader**; Gemini 4 Hydrogen with thinking low reads a bill in about 8 s (median, p95 16 s on 539 held-out documents). The old reader, Flash-Lite, took about 4 s but left five times as many silent errors; Argon matched Hydrogen at about 35 s a bill, and a second reader added time without removing silent errors | `EXTRACT_MODEL`, `EXTRACT_THINKING_LEVEL`, `GEMINI_MODEL`, `GEMINI_TIMEOUT_S`, `GOOGLE_GENAI_USE_VERTEXAI` in [`settings.py`](agent/app/settings.py) |
 | **No model in the maths path**: checks, reconcile `prepare()`, factor choice, inventory, advisor, packs, VSME | Compute and export are milliseconds of Python | [`checks.py`](agent/app/checks.py), [`calculator.py`](agent/app/calculator.py) |
 | **One or two model calls per chat turn**; the first question of a session is one call | A reply never waits on a chain of agents | [`agents/reconciler.py`](agent/app/agents/reconciler.py) |
 | **On-disk Gemini response cache** keyed on model, prompt, file bytes and schema, plus a client-side RPM/RPD limiter | A re-run, a test and a demo cost no quota and return instantly; a batch never trips a 429 storm | [`gemini.py`](agent/app/gemini.py) |
@@ -191,8 +193,8 @@ Cloud Run service are set once with `infra/deploy.sh` and persist across deploys
 
 ## 11. Known limits
 
-- Bills in the demo are synthetic; the factor library was transcribed from public sources, and rows marked `VERIFY`
-  need a check against the source before a real disclosure.
+- Bills in the demo are synthetic; the factor library was transcribed from public sources and checked against the
+  official publications on 2026-11-30 (one Indonesian row still unverified).
 - Price bands and solar installed costs are analyst estimates, labelled as such in the product.
 - Google's Solar API has no coverage in some countries (Vietnam is one); the fallback is an estimate, and says so.
 - Generator hours need a rated-consumption assumption before they can be computed, so they are skipped, not guessed.

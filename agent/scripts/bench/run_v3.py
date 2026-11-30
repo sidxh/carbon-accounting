@@ -43,9 +43,11 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 
 BENCH = pathlib.Path(__file__).resolve().parents[3] / "data" / "bench"
-V3 = BENCH / "labels" / "v3_labels.jsonl"
-FREEZE = BENCH / "labels" / "V3_FREEZE.json"
-RUNS = BENCH / "reports" / "runs_v3"
+# BENCH_SET=v4 points the same harness at the v4 held-out set (labels/v4_labels.jsonl, V4_FREEZE.json, runs_v4).
+SET = os.environ.get("BENCH_SET", "v3")
+V3 = BENCH / "labels" / f"{SET}_labels.jsonl"
+FREEZE = BENCH / "labels" / f"{SET.upper()}_FREEZE.json"
+RUNS = BENCH / "reports" / f"runs_{SET}"
 FLAG = 0.7
 COUNTRY = {"JP": "JP", "VN": "VN", "AU": "AU"}
 TRANSIENT = ("429", "503", "500", "502", "504", "RESOURCE_EXHAUSTED", "EOF", "Timeout", "timed out", "RemoteProtocol",
@@ -86,17 +88,21 @@ def close(a: float, b: float) -> bool:
 
 
 def _types(t: dict, label: dict) -> set[str]:
-    return {t["energy_type"], *label.get("type_alternatives", []), *t.get("accept_types", [])}
+    return {t["energy_type"], *(label.get("type_alternatives") or []), *(t.get("accept_types") or [])}
 
 
 def _line_flags(label: dict, doc, disagreements=None) -> list[bool]:
-    from app.agents.extractor import to_activity_lines  # noqa: PLC0415
+    from app.agents.extractor import PRINTED_UNIT_CONVERSIONS, to_activity_lines  # noqa: PLC0415
+    from datetime import date  # noqa: PLC0415
     acts = to_activity_lines(doc, supplier_id="bench", source_doc_id=label["id"], site_id=None,
-                             country=COUNTRY.get(label.get("country") or ""), disagreements=disagreements)
+                             country=COUNTRY.get(label.get("country") or ""), disagreements=disagreements,
+                             fallback_period=(date(2000, 1, 1), date(2099, 12, 31)))  # as the product: kept and asked
     flags, k = [], 0
     for ln in doc.lines:
         a = acts[k] if k < len(acts) else None
-        if a is not None and abs(a.quantity - ln.quantity) < 1e-9 and a.energy_type.value == ln.energy_type:
+        conv = PRINTED_UNIT_CONVERSIONS.get(ln.unit)
+        q = round(ln.quantity * conv[1], 6) if conv else ln.quantity
+        if a is not None and abs(a.quantity - q) < 1e-6 and a.energy_type.value == ln.energy_type:
             flags.append(a.confidence < FLAG or any(c.status == "fail" for c in a.checks))  # the product asks on the ACTIVITY line
             k += 1
         else:  # dropped by to_activity_lines (unknown type or unit): it never reaches the inventory
@@ -125,7 +131,13 @@ def _match(truth: list[dict], pred: list, label: dict) -> dict[int, int]:
 def score(label: dict, doc, disagreements=None) -> dict:
     """Per-document result under the product's flag rule. See module docstring."""
     flags = _line_flags(label, doc, disagreements)
-    pred = doc.lines
+    # Score what the product keeps: printed units it does not store (therms, CCF, gallons ...) are converted in code
+    # by to_activity_lines, so apply the same fixed factors here before comparing with the label.
+    from app.agents.extractor import PRINTED_UNIT_CONVERSIONS  # noqa: PLC0415
+    pred = []
+    for p in doc.lines:
+        conv = PRINTED_UNIT_CONVERSIONS.get(p.unit)
+        pred.append(p.model_copy(update={"quantity": p.quantity * conv[1], "unit": conv[0]}) if conv else p)
     empty = len(pred) == 0
     kind = label["source_kind"]
     out: dict = {"negative": kind == "negative", "n_pred": len(pred)}
@@ -255,7 +267,7 @@ def cmd_run(a) -> int:
             sys.exit("the v3 test split is scored once, at the end: pass --confirm-final")
         if fingerprint([r["id"] for r in rows]) != fr["fingerprint"]:
             sys.exit("v3 test fingerprint does not match the freeze: refusing")
-        with open(BENCH / "reports" / "TEST_RUNS_V3.log", "a") as f:
+        with open(BENCH / "reports" / f"TEST_RUNS_{SET.upper()}.log", "a") as f:
             f.write(f"{datetime.now(timezone.utc).isoformat()} {tag_of(a)} fingerprint={fr['fingerprint'][:16]}\n")
     if a.ids_file:
         want = {l.strip() for l in open(a.ids_file) if l.strip()}
@@ -537,7 +549,7 @@ def main() -> int:
     r.add_argument("--model", required=True)
     r.add_argument("--thinking", default="")
     r.add_argument("--media-resolution", default="")
-    r.add_argument("--split", choices=["dev", "test"], default="dev")
+    r.add_argument("--split", choices=["dev", "test", "gap"], default="dev")
     r.add_argument("--confirm-final", action="store_true")
     r.add_argument("--repeats", type=int, default=1)
     r.add_argument("--ids-file")

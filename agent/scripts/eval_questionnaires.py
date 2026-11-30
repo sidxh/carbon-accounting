@@ -93,6 +93,7 @@ def _close(got: Any, want: float) -> bool:
 
 def _is_flagged(cell) -> bool:
     rgb = getattr(cell.fill.fgColor, "rgb", "") or ""
+    rgb = rgb if isinstance(rgb, str) else ""  # theme or indexed colours in real workbooks
     return rgb.endswith(FLAG_RGB) and (cell.value is None or str(cell.value).startswith("NOT PROVIDED"))
 
 
@@ -104,6 +105,11 @@ def _check(case: str, spec: dict, cell, where: str) -> CellResult:
     if spec.get("flagged"):
         ok = _is_flagged(cell)
         return CellResult(case, where, "flag", ok, got, "left for the supplier", "" if ok else "answered a cell that is the supplier's to fill")
+    if spec.get("not_answered"):
+        # Real buyer sheets: a question the inventory cannot answer must not get a number or text from us.
+        # Left blank or marked yellow for the supplier are both right.
+        ok = got is None or _is_flagged(cell) or (isinstance(got, str) and got.startswith("NOT PROVIDED"))
+        return CellResult(case, where, "flag", ok, got, "not answered by us", "" if ok else "answered a cell that is the supplier's to fill")
     if "startswith" in spec:
         ok = isinstance(got, str) and got.startswith(spec["startswith"])
         return CellResult(case, where, kind, ok, got if got is None else str(got)[:60], spec["startswith"] + "…")

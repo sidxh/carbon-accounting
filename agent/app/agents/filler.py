@@ -273,7 +273,9 @@ def write_answers(template: bytes, answers: list[Answer], offset: int = 1) -> by
         if not (a.answer_row and a.answer_col and a.row != tr):    # a "below" answer has no notes cell
             nr, nc = _anchor(ws, tr, tc + 1)
             cand = ws.cell(row=nr, column=nc)
-            if (nr, nc) != (tr, tc) and cand.value in (None, ""):
+            # Only a column headed as notes takes our note; in real buyer sheets the next column is often another
+            # answer (a value beside a status dropdown, a unit beside a quantity), so otherwise the note goes in a comment.
+            if (nr, nc) != (tr, tc) and cand.value in (None, "") and _is_notes_column(ws, nr, nc):
                 note = cand
         text_value = a.value
         if options and isinstance(text_value, str):
@@ -305,6 +307,18 @@ def write_answers(template: bytes, answers: list[Answer], offset: int = 1) -> by
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+_NOTE_HEADERS = ("note", "comment", "remark", "explanation", "evidence", "source", "備考", "コメント", "補足", "ghi chú", "nhận xét")
+
+
+def _is_notes_column(ws, row: int, col: int) -> bool:
+    """True when a cell above this one in the same column (a header, up to 200 rows up) names a notes / comments column."""
+    for r in range(row - 1, max(0, row - 200), -1):
+        v = ws.cell(row=r, column=col).value
+        if isinstance(v, str) and len(v) <= 60 and any(h in v.strip().lower() for h in _NOTE_HEADERS):
+            return True
+    return False
 
 
 def fill_workbook(

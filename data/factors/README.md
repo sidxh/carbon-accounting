@@ -11,9 +11,10 @@ Columns: `id,country,region,year,energy_type,method,value,unit,source_name,sourc
   `fuel` for combustion; `gwp` for refrigerant global-warming potentials (unit `kg`); `biogenic`.
 - `country` is ISO 3166-1 alpha-2, or `GLOBAL` for IPCC / DEFRA defaults used as fallback.
 
-**Status.** Values were transcribed from the cited public sources for the demo.
-Rows whose `notes` contain `VERIFY` should be re-checked against the source PDF
-before this library is used for a real disclosure. The golden-set bills are
+**Status.** Every row was transcribed from the cited public source. On 2026-11-30 every row that had been
+marked `VERIFY` was checked against the official publication (notes say "Checked 2026-11-30" with the
+source); eleven values were corrected. One row is still `NOT VERIFIED` (Indonesia's national grid factor:
+the ministry publishes per grid system, not a national value). The golden-set bills are
 synthetic, so nothing here has been applied to real supplier data.
 
 `build.py` validates every row against `app.models.Factor` and, with

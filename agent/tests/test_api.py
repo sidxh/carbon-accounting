@@ -73,7 +73,7 @@ def test_compute_and_inventory_are_period_scoped(client):
     r = client.post(f"/suppliers/sup-1/periods/{pid}/compute", headers=_auth())
     assert r.status_code == 200
     t = r.json()["totals"]
-    assert t["scope1_kg"] == pytest.approx(2660) and t["scope2_location_kg"] == pytest.approx(6592, rel=1e-3)
+    assert t["scope1_kg"] == pytest.approx(2660) and t["scope2_location_kg"] == pytest.approx(6187, rel=1e-3)
 
     inv = client.get(f"/suppliers/sup-1/periods/{pid}/inventory", headers=_auth()).json()
     assert len(inv["lines"]) == 3

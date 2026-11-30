@@ -37,7 +37,19 @@ EnergyTypeStr = Literal[
     "electricity", "diesel", "petrol", "lpg", "natural_gas", "kerosene", "coal",
     "biomass", "refrigerant", "purchased_steam", "purchased_cooling", "other",
 ]
-UnitStr = Literal["kWh", "MWh", "L", "kg", "t", "m3", "GJ", "h"]
+UnitStr = Literal["kWh", "MWh", "L", "kg", "t", "m3", "GJ", "h", "therm", "Dth", "CCF", "Mcf", "ft3", "gal", "MJ"]
+
+# Units a bill may print that the inventory does not keep. The reader copies them as printed and this code converts
+# them with fixed factors, so the model never does arithmetic (US gallons; 1 therm = 105.5056 MJ).
+PRINTED_UNIT_CONVERSIONS: dict[str, tuple[str, float]] = {
+    "therm": ("GJ", 0.1055056),
+    "Dth": ("GJ", 1.055056),
+    "MJ": ("GJ", 0.001),
+    "CCF": ("m3", 2.8316847),
+    "Mcf": ("m3", 28.316847),
+    "ft3": ("m3", 0.028316847),
+    "gal": ("L", 3.785411784),
+}
 
 
 class ExtractedLine(BaseModel):
@@ -95,15 +107,18 @@ Rules that matter for accounting:
   period). Vietnamese dates are DD/MM/YYYY. Japanese dates are YYYY年MM月DD日. A single delivery is a
   one-day period equal to the delivery date. If an LPG invoice states a usage month (kỳ sử dụng
   tháng M/YYYY), use the first and last day of that month.
-- Units: use exactly one of kWh, MWh, L, kg, t, m3, GJ, h. LPG sold by cylinder count: report the
-  total kg printed, not the number of cylinders. Generator runtime in hours is "h".
+- Units: report the quantity in the unit printed for it: kWh, MWh, L, kg, t, m3, GJ, h, or therm, Dth
+  (dekatherm), CCF (hundred cubic feet), Mcf, ft3, gal (gallons), MJ when the bill prints those. Never convert
+  a quantity to another unit yourself; the app converts. LPG sold by cylinder count: report the total kg
+  printed, not the number of cylinders. Generator runtime in hours is "h".
 - Only energy DELIVERED TO the customer is consumption. Energy the customer sold or exported to the grid
   (solar feed-in, buy-back, export, net-metering credit, 買取 / 受給 / 売電, điện bán lên lưới) is never a
   consumption line: leave it out and mention it in warnings. When a bill shows grid import and export,
   report the import (energy bought from the grid), not the net figure.
 - energy_type: electricity for grid bills; diesel for dầu DO / 軽油 / diesel; petrol for ガソリン;
   kerosene for 灯油; lpg for gas LPG / LPガス / プロパン; natural_gas for city gas / piped gas / 都市ガス
-  in the unit the bill uses for the billed quantity (m3, or kWh / GJ where gas is billed by energy);
+  in the unit the bill uses for the billed quantity (m3, CCF, therms, or kWh / GJ / MJ where gas is billed by
+  energy);
   refrigerant for service slips charging gas (フロン類充塡証明書, 冷媒補充).
 - Hand-written slips: read the quantity written in the quantity cell (数量). If the unit printed there
   is litres or kg, that is the quantity; do not multiply cans or bags yourself, and do not take the
@@ -177,6 +192,46 @@ def _iso(s: str) -> date:
     return date.fromisoformat(s.strip()[:10])
 
 
+NO_PERIOD_CONFIDENCE = 0.5  # a quantity whose billing period is not printed is always asked about
+
+
+def _month_day(s: str) -> tuple[int, int] | None:
+    """'0000-04-20' or '20XX-04-20' (year not printed) -> (4, 20)."""
+    parts = (s or "").strip()[:10].split("-")
+    if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+        m, d = int(parts[1]), int(parts[2])
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            return m, d
+    return None
+
+
+def _in_period(md: tuple[int, int], fallback: tuple[date, date]) -> date | None:
+    for y in range(fallback[0].year, fallback[1].year + 1):
+        try:
+            d = date(y, md[0], min(md[1], 28 if md[0] == 2 else md[1]))
+        except ValueError:
+            continue
+        if fallback[0] <= d <= fallback[1]:
+            return d
+    return None
+
+
+def _place_without_period(ln, fallback: tuple[date, date] | None) -> tuple[date, date, str] | None:
+    """A line whose period is not printed (or has no year) is kept, never dropped: with month and day it goes in the
+    reporting year that holds them, otherwise in the last month of the reporting year. Without a reporting period
+    there is nowhere to put it, so it is dropped as before."""
+    if fallback is None:
+        return None
+    ms, me = _month_day(ln.period_start), _month_day(ln.period_end)
+    ps = _in_period(ms, fallback) if ms else None
+    pe = _in_period(me, fallback) if me else None
+    if ps or pe:
+        ps, pe = ps or pe, pe or ps
+        return min(ps, pe), max(ps, pe), "The year of the billing period is not printed; placed in the reporting year, please confirm."
+    end = fallback[1]
+    return date(end.year, end.month, 1), end, "The billing period is not printed; placed in the last month of the reporting year, please confirm the month."
+
+
 def to_activity_lines(
     doc: ExtractedDocument,
     *,
@@ -185,8 +240,11 @@ def to_activity_lines(
     site_id: str | None,
     country: str | None = None,
     disagreements: list | None = None,
+    fallback_period: tuple[date, date] | None = None,
 ) -> list[ActivityLine]:
-    """`disagreements` come from the second reader (see second_reader.agree); each becomes a failed `readers` check on its line."""
+    """`disagreements` come from the second reader (see second_reader.agree); each becomes a failed `readers` check on its line.
+    `fallback_period` is the reporting period (start, end): a line whose billing period is not printed is placed in it
+    and asked about instead of being dropped."""
     by_line: dict[int, list] = {}
     for d in disagreements or []:
         by_line.setdefault(max(d.line_index, 0), []).append(d)
@@ -194,12 +252,26 @@ def to_activity_lines(
     for idx, ln in enumerate(doc.lines):
         try:
             et = EnergyType(ln.energy_type)
-            unit = Unit(ln.unit)
-            ps, pe = _iso(ln.period_start), _iso(ln.period_end)
+            conv = PRINTED_UNIT_CONVERSIONS.get(ln.unit)
+            unit = Unit(conv[0] if conv else ln.unit)
         except (ValueError, KeyError):
             continue
+        period_note = ""
+        try:
+            ps, pe = _iso(ln.period_start), _iso(ln.period_end)
+        except (ValueError, KeyError, AttributeError):
+            placed = _place_without_period(ln, fallback_period)
+            if placed is None:
+                continue
+            ps, pe, period_note = placed
         if pe < ps:
             ps, pe = pe, ps
+        # A printed unit the inventory does not keep (therms, CCF, gallons ...) is converted here with a fixed factor;
+        # the printed figure stays in the notes so the supplier and an auditor can see both.
+        quantity = round(ln.quantity * conv[1], 6) if conv else ln.quantity
+        evidence = ln.evidence
+        if conv:
+            evidence = f"{ln.evidence} [printed {ln.quantity:g} {ln.unit}; converted x {conv[1]:g} = {quantity:g} {unit.value}]"
         line = (
             ActivityLine(
                 id=f"al_{uuid.uuid4().hex[:10]}",
@@ -207,7 +279,7 @@ def to_activity_lines(
                 source_doc_id=source_doc_id,
                 site_id=site_id,
                 energy_type=et,
-                quantity=ln.quantity,
+                quantity=quantity,
                 unit=unit,
                 period_start=ps,
                 period_end=pe,
@@ -217,9 +289,12 @@ def to_activity_lines(
                 currency=doc.currency,
                 # A figure from a document the reader itself calls "other" (a water bill, a tax coupon, a worked
                 # example), or a line it could not place as a fuel, is never taken silently: it becomes a question.
-                confidence=min(ln.confidence, NOT_ENERGY_CONFIDENCE) if (doc.doc_type == "other" or et == EnergyType.OTHER) else ln.confidence,
+                confidence=min(
+                    min(ln.confidence, NOT_ENERGY_CONFIDENCE) if (doc.doc_type == "other" or et == EnergyType.OTHER) else ln.confidence,
+                    NO_PERIOD_CONFIDENCE if period_note else 1.0,
+                ),
                 tier="primary",
-                notes=ln.evidence,
+                notes=f"{period_note} {evidence}".strip() if period_note else evidence,
                 quantity_box=_clean_box(ln.quantity_box),
                 period_box=_clean_box(ln.period_box),
                 page=max(1, ln.page),
@@ -232,7 +307,8 @@ def to_activity_lines(
             ds = by_line[idx]
             alt = next((d.alt_quantity for d in ds if d.alt_quantity is not None), None)
             line = with_check(line, LineCheck(id="readers", status="fail", detail="; ".join(d.detail for d in ds), alt_quantity=alt))
-        line = with_check(line, check_index(line.registers, line.quantity, line.unit.value))
+        # Meter registers are printed in the bill's own unit, so they are checked against the printed quantity.
+        line = with_check(line, check_index(line.registers, ln.quantity, ln.unit))
         if len(doc.lines) == 1:
             line = with_check(line, check_price(line.amount, line.currency, line.quantity, line.unit.value, et.value, country))
         out.append(line)

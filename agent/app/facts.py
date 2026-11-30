@@ -63,6 +63,20 @@ def previous_year_of(repo, supplier_id: str, period) -> PreviousYear | None:
     return None
 
 
+_CURRENCIES = {"£": "GBP", "gbp": "GBP", "€": "EUR", "eur": "EUR", "usd": "USD", "us$": "USD", "jpy": "JPY", "円": "JPY",
+               "¥": "JPY", "nzd": "NZD", "aud": "AUD", "cad": "CAD", "vnd": "VND", "đồng": "VND", "thb": "THB", "sgd": "SGD",
+               "idr": "IDR", "inr": "INR", "krw": "KRW", "cny": "CNY", "rmb": "CNY", "myr": "MYR", "php": "PHP"}
+
+
+def _currency_in(unit: str | None) -> str | None:
+    """The currency a sheet's unit text names ('£', 'GBP', '(円)', 'NZD'), or None."""
+    u = (unit or "").lower()
+    for k, code in _CURRENCIES.items():
+        if k in u:
+            return code
+    return None
+
+
 def _open(reason: str, value: str | float | None = None, source: str = "-") -> Fact:
     return Fact(value, source, True, reason)
 
@@ -189,8 +203,12 @@ def compute_fact(fld: str, ctx: FactContext, *, unit: str | None = None, energy_
             return (Fact(p.headcount, "supplier profile (headcount)") if p.headcount is not None
                     else _open("needs your answer: add the number of employees in Company details"))
         case "turnover":
-            return (Fact(round(p.revenue, 2), f"supplier profile (annual revenue, {p.revenue_currency or 'currency not stated'})")
-                    if p.revenue else _open("needs your answer: add annual revenue in Company details"))
+            if not p.revenue:
+                return _open("needs your answer: add annual revenue in Company details")
+            asked = _currency_in(unit)
+            if asked and p.revenue_currency and asked != p.revenue_currency.upper():
+                return _open(f"needs your answer: the sheet asks for revenue in {asked}; our figure is in {p.revenue_currency}")
+            return Fact(round(p.revenue, 2), f"supplier profile (annual revenue, {p.revenue_currency or 'currency not stated'})")
         case "sector_code":
             return Fact(p.nace_code, "supplier profile (NACE)") if p.nace_code else _open("needs your answer: add the NACE code in Company details")
         case "scope1_tco2e":

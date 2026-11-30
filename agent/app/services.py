@@ -98,7 +98,7 @@ def register_and_extract(
         read = read_document(data, mime_type)
         extracted = read.doc
         lines = to_activity_lines(extracted, supplier_id=profile.id, source_doc_id=doc_id, site_id=site, country=profile.country,
-                                  disagreements=read.disagreements)
+                                  disagreements=read.disagreements, fallback_period=(period.start, period.end))
         repo.add_activity_lines(profile.id, period.id, lines)
         record.status = "extracted"
         record.extraction = extracted.model_dump()
@@ -126,7 +126,7 @@ def retry_extraction(repo: Repo, profile: SupplierProfile, period: ReportingPeri
         read = read_document(data, rec.mime_type)
         extracted = read.doc
         lines = to_activity_lines(extracted, supplier_id=profile.id, source_doc_id=doc_id, site_id=rec.site_id, country=profile.country,
-                                  disagreements=read.disagreements)
+                                  disagreements=read.disagreements, fallback_period=(period.start, period.end))
         repo.add_activity_lines(profile.id, period.id, lines)
         rec.status = "extracted"
         rec.extraction = extracted.model_dump()
@@ -198,7 +198,8 @@ def reset_questions(repo: Repo, profile: SupplierProfile, period: ReportingPerio
         if rec.status != "extracted" or not rec.extraction:
             continue
         doc = ExtractedDocument.model_validate(rec.extraction)
-        lines.extend(to_activity_lines(doc, supplier_id=profile.id, source_doc_id=rec.id, site_id=rec.site_id, country=profile.country))
+        lines.extend(to_activity_lines(doc, supplier_id=profile.id, source_doc_id=rec.id, site_id=rec.site_id, country=profile.country,
+                                        fallback_period=(period.start, period.end)))
     repo.replace_activity_lines(profile.id, period.id, lines)
     return len(lines)
 

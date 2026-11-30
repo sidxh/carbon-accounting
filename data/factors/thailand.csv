@@ -1,3 +1,3 @@
 id,country,region,year,energy_type,method,value,unit,source_name,source_url,vintage,gas,notes
-TH-grid-2022-loc,TH,,2022,electricity,location,0.4999,kWh,"Thailand Greenhouse Gas Management Organization (TGO) — grid emission factor",https://thaicarbonlabel.tgo.or.th/,2023,,"kgCO2e/kWh; VERIFY latest TGO publication"
-TH-grid-2023-loc,TH,,2023,electricity,location,0.4999,kWh,"Thailand Greenhouse Gas Management Organization (TGO) — grid emission factor",https://thaicarbonlabel.tgo.or.th/,2024,,"Carried; VERIFY"
+TH-grid-2022-loc,TH,,2022,electricity,location,0.4999,kWh,"Thailand Greenhouse Gas Management Organization (TGO) — grid emission factor",https://thaicarbonlabel.tgo.or.th/,2023,,"kgCO2e/kWh;  latest TGO publication; checked 2026-11-30 against TGO - ค่าการปล่อยก๊าซเรือนกระจก (Emission Factor) ... สำหรับการประมาณค่าคาร์บอนฟุตพริ้นท์ขององค์กร (CFO), UPDATE กุมภาพันธ์ 2569"
+TH-grid-2023-loc,TH,,2023,electricity,location,0.4999,kWh,"Thailand Greenhouse Gas Management Organization (TGO) — grid emission factor",https://thaicarbonlabel.tgo.or.th/,2024,,"Carried; checked 2026-11-30 against TGO CFO Emission Factor list, UPDATE กุมภาพันธ์ 2569"
